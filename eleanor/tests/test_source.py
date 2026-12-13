@@ -91,6 +91,16 @@ def test_rejects_bad_coords(env):
 
 
 # --- multi_sectors ----------------------------------------------------------
+@pytest.mark.parametrize("sectors, found", [
+    ([1, 14], [1]),       # TIC 29987116 was observed in sector 1 but not 14
+    ([14, 32], []),       # observed in neither
+])
+def test_multi_sectors_skips_unobserved(env, sectors, found):
+    with pytest.warns(UserWarning, match="Only {} targets".format(len(found))):
+        objs = multi_sectors(sectors, tic=TIC)
+    assert [o.sector for o in objs] == found
+
+
 def test_multi_sectors_rejects_int(env):
     with pytest.raises(TypeError):
         multi_sectors(1, tic=TIC)
