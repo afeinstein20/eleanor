@@ -1,6 +1,5 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-
 from __future__ import division, print_function
 
 import sys
@@ -11,25 +10,24 @@ from setuptools import setup
 sys.path.insert(0, "eleanor")
 from version import __version__
 
-
 # define the dependencies
 install_reqs = [
-    "nbsphinx",
-    "ipykernel",
-    "tqdm",
-    "lightkurve",
     "astropy>=3.2.3",
     "astroquery",
-    "pandas",
-    "tess-point",
-    "astroquery",
-    "setuptools>=41.0.0",
     "beautifulsoup4>=4.6.0",
     "jax",
+    "lightkurve",
+    "matplotlib",
+    "numpy",
+    "pandas",
     # photutils will change depending on the python version
     'photutils==1.11.0; python_version < "3.10"',
     'photutils==2.0.2; python_version == "3.10"',
     'photutils==3.0.0; python_version >= "3.12"'
+    "requests",
+    "scipy",
+    "tess-point",
+    "tqdm"
 ]
 
 long_description = \
