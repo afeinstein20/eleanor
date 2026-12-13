@@ -22,11 +22,14 @@ install_reqs = [
     "astroquery",
     "pandas",
     "tess-point",
+    "astroquery",
     "setuptools>=41.0.0",
     "beautifulsoup4>=4.6.0",
     "jax",
-    # photutils >= 2.0 moved apertures to photutils.aperture (see #293)
-    "photutils>=2.0.2",
+    # photutils will change depending on the python version
+    'photutils==1.11.0; python_version < "3.10"',
+    'photutils==2.0.2; python_version == "3.10"',
+    'photutils==3.0.0; python_version >= "3.12"'
 ]
 
 long_description = \
