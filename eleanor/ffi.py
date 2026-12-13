@@ -355,7 +355,7 @@ class ffi:
 
     def sort_by_date(self):
         """Sorts FITS files by start date of observation."""
-        dates, time, index = [], [], []
+        dates, index = [], []
         for f in self.local_paths:
             hdu = fits.open(f)
             hdr = hdu[1].header
@@ -403,7 +403,6 @@ class ffi:
         ATAinv = np.linalg.inv(ATA)
         ATf = np.dot(A.T, f)
         xhat = np.dot(ATAinv, ATf)
-        fhat = np.dot(A, xhat)
 
         return xhat
 
@@ -467,7 +466,6 @@ class ffi:
 
         def apply_pointing_model(xy, matrix):
             pointing_model = matrix
-            centroid_xs, centroid_ys = [], []
             new_coords = use_pointing_model(np.array(xy).T, pointing_model)
             return np.array(new_coords)
 

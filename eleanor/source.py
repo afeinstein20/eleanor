@@ -281,7 +281,7 @@ class Source(object):
         chip : int
         position_on_chip : np.array
         """
-        sector = None
+        self.sector = None
 
         if self.usr_sec is None:
             self.usr_sec = 'recent'
@@ -299,13 +299,14 @@ class Source(object):
 
         else:
             # Handles cases where users can pass in their sector
-            if type(self.usr_sec) == int:
-                arg = np.argwhere(sectors == self.usr_sec)[0]
+            if isinstance(self.usr_sec, (int, np.integer)):
+                arg = np.flatnonzero(sectors == self.usr_sec)
                 if len(arg) > 0:
-                    self.sector = sectors[arg][0]
-                    camera = cameras[arg][0]
-                    chip   = chips[arg][0]
-                    position_on_chip = np.array([cols[arg][0], rows[arg][0]])
+                    i = arg[0]
+                    self.sector = sectors[i]
+                    camera = cameras[i]
+                    chip   = chips[i]
+                    position_on_chip = np.array([cols[i], rows[i]])
 
             # Handles cases where the user does not pass in a sector
             elif self.usr_sec.lower() == 'recent':
