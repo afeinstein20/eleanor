@@ -56,7 +56,7 @@ def multi_sectors(sectors, tic=None, gaia=None,
     """
     objs = []
 
-    if sectors == 'all':
+    if isinstance(sectors, str) and sectors == 'all':
         if coords is None:
             if tic is not None:
                 coords, _, _, _ = coords_from_tic(tic)
@@ -77,18 +77,24 @@ def multi_sectors(sectors, tic=None, gaia=None,
         else:
             print('Found star in Sector(s) ' +" ".join(str(x) for x in sectors))
 
-    if (type(sectors) == list) or (type(sectors) == np.ndarray):
-        for s in sectors:
+    if not isinstance(sectors, (list, tuple, np.ndarray)):
+        raise TypeError("sectors must be 'all' or a list of sector numbers, "
+                        "not {!r}".format(sectors))
+
+    for s in sectors:
+        try:
             star = Source(tic=tic, gaia=gaia, coords=coords, sector=int(s), tc=tc,
                           local=local, post_dir=post_dir, pm_dir=pm_dir,
                           metadata_path=metadata_path, tesscut_size=tesscut_size)
-            if star.sector is not None:
-                objs.append(star)
-        if len(objs) < len(sectors):
-            warnings.warn('Only {} targets found instead of desired {}. Your '
-                          'target may not have been observed yet in these sectors.'
-                          ''.format(len(objs), len(sectors)))
-        return objs
+        except SearchError:
+            continue    # not observed in this sector; reported by the warning below
+        if star.sector is not None:
+            objs.append(star)
+    if len(objs) < len(sectors):
+        warnings.warn('Only {} targets found instead of desired {}. Your '
+                      'target may not have been observed yet in these sectors.'
+                      ''.format(len(objs), len(sectors)))
+    return objs
 
 
 class Source(object):
@@ -228,12 +234,13 @@ class Source(object):
                     assert False, ("Source: invalid coords. Valid input types are: "
                                    "(RA [deg], Dec [deg]) tuple or astropy.coordinates.SkyCoord object.")
 
-                if self.tic is None:
-                    self.tic, self.tess_mag, sep, self.tic_version, self.contratio = tic_from_coords(self.coords)
-                if (self.tess_mag is None) and (self.local is False):
+                # Look up the TIC entry unless the caller supplied the TIC ID and
+                # either a magnitude or local=True (no lookup wanted).
+                if self.tic is None or (self.tess_mag is None and self.local is False):
                     self.tic, self.tess_mag, sep, self.tic_version, self.contratio = tic_from_coords(self.coords)
                 else:
-                    self.tess_mag = [999]
+                    if self.tess_mag is None:
+                        self.tess_mag = [999]
                     self.tic_version = None
                     self.contratio = 0.0
                 if self.gaia is None:
@@ -281,7 +288,7 @@ class Source(object):
         chip : int
         position_on_chip : np.array
         """
-        sector = None
+        self.sector = None
 
         if self.usr_sec is None:
             self.usr_sec = 'recent'
@@ -299,13 +306,14 @@ class Source(object):
 
         else:
             # Handles cases where users can pass in their sector
-            if type(self.usr_sec) == int:
-                arg = np.argwhere(sectors == self.usr_sec)[0]
+            if isinstance(self.usr_sec, (int, np.integer)):
+                arg = np.flatnonzero(sectors == self.usr_sec)
                 if len(arg) > 0:
-                    self.sector = sectors[arg][0]
-                    camera = cameras[arg][0]
-                    chip   = chips[arg][0]
-                    position_on_chip = np.array([cols[arg][0], rows[arg][0]])
+                    i = arg[0]
+                    self.sector = sectors[i]
+                    camera = cameras[i]
+                    chip   = chips[i]
+                    position_on_chip = np.array([cols[i], rows[i]])
 
             # Handles cases where the user does not pass in a sector
             elif self.usr_sec.lower() == 'recent':

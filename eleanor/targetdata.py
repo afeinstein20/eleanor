@@ -472,7 +472,7 @@ class TargetData(object):
         def circle_aperture(pos,r):
             return CircularAperture(pos,r)
         def square_aperture(pos, l, w, t):
-            return RectangularAperture(pos, l, w, t)
+            return RectangularAperture(pos, w=l, h=w, theta=t)
 
         if self.source_info.tc == True:
             center = (self.tpf_star_y, self.tpf_star_x)
@@ -570,8 +570,6 @@ class TargetData(object):
             The standard deviation cut used to determine which pixels are
             representative of the background in each cadence.
         """
-        time = self.time
-
         if self.source_info.tc == True:
             flux = self.bkg_tpf
         else:
