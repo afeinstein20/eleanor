@@ -14,22 +14,19 @@ from version import __version__
 
 # define the dependencies
 install_reqs = [
-    "nbsphinx"
-    "ipykernel"
-    "tqdm"
-    "lightkurve"
-    "astropy>=3.2.3"
-    "astroquery"
-    "pandas"
-    "tess-point"
-    "astroquery"
-    "setuptools>=41.0.0"
-    "beautifulsoup4>=4.6.0"
-    "jax"
-    # photutils will change depending on the python version
-    "photutils=1.11.0; python_version < 3.10"
-    "photutils=2.0.2; python_verson == 3.10"
-    "photutils=3.0.0; python_version >= 3.12"
+    "nbsphinx",
+    "ipykernel",
+    "tqdm",
+    "lightkurve",
+    "astropy>=3.2.3",
+    "astroquery",
+    "pandas",
+    "tess-point",
+    "setuptools>=41.0.0",
+    "beautifulsoup4>=4.6.0",
+    "jax",
+    # photutils >= 2.0 moved apertures to photutils.aperture (see #293)
+    "photutils>=2.0.2",
 ]
 
 long_description = \
@@ -60,11 +57,15 @@ setup(
     long_description_content_type="text/markdown",
     package_data={'': ['README.md', 'LICENSE']},
     install_requires=install_reqs,
+    python_requires=">=3.11",
     classifiers=[
         'Development Status :: 5 - Production/Stable',
         'Intended Audience :: Science/Research',
         'License :: OSI Approved :: MIT License',
         'Operating System :: OS Independent',
-        'Programming Language :: Python :: 3.0',
+        'Programming Language :: Python :: 3',
+        'Programming Language :: Python :: 3.11',
+        'Programming Language :: Python :: 3.12',
+        'Programming Language :: Python :: 3.13',
         ],
     )
