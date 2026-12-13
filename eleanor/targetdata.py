@@ -453,8 +453,6 @@ class TargetData(object):
 
         self.tpf = self.tpf
 
-        ### print(f"DBGt get_tpf_from_postcard() - #.tpf={self.tpf.shape}")
-
         if save_postcard == False:
             try:
                 if self.source_info.tc == False:
@@ -588,7 +586,6 @@ class TargetData(object):
         else:
             return tpf_flux_bkg
 
-
     def get_lightcurve(self, aperture=None):
         """Extracts a light curve using the given aperture and TPF.
         Can pass a user-defined aperture mask, otherwise determines which of a
@@ -607,7 +604,6 @@ class TargetData(object):
             automatically. If set, uses this
             aperture at the expense of all other set apertures.
         """
-
         def apply_mask(mask):
             lc     = np.zeros(len(self.tpf))
             lc_err = np.zeros(len(self.tpf))
@@ -622,10 +618,6 @@ class TargetData(object):
         self.flux_err = None
         if aperture is not None:
             self.aperture = aperture
-
-        if self.language == 'Australian':
-            print("G'day Mate! ʕ •ᴥ•ʔ Your light curves are being translated ...")
-
 
         if self.aperture is not None:
             if np.shape(self.all_apertures[0]) != np.shape(self.aperture):
@@ -689,7 +681,6 @@ class TargetData(object):
                 if self.source_info.tc == False:
                     all_corr_lc_tpf_2d_sub[a] = self.corrected_flux(flux=all_raw_lc_tpf_2d_sub[a]/np.nanmedian(np.abs(all_raw_lc_tpf_2d_sub[a])),
                                                                     bkg=np.nansum(self.bkg_tpf*self.all_apertures[a], axis=(1,2)))
-
 
             except IndexError:
                 continue
@@ -767,14 +758,6 @@ class TargetData(object):
             self.all_raw_flux  = np.array(all_raw_lc_tpf_2d_sub)
             self.all_corr_flux = np.array(all_corr_lc_tpf_2d_sub)
             self.flux_bkg = np.array(np.nansum(self.bkg_tpf*self.all_apertures[best_ind], axis=(1,2)))
-
-        if self.language == 'Australian':
-            for i in range(len(self.all_raw_flux)):
-                med = np.nanmedian(self.all_raw_flux[i])
-                self.all_raw_flux[i] = (med-self.all_raw_flux[i]) + med
-
-                med = np.nanmedian(self.all_corr_flux[i])
-                self.all_corr_flux[i] = (med-self.all_corr_flux[i]) + med
 
         self.all_flux_err    = np.array(all_lc_err)
 
@@ -1063,8 +1046,8 @@ class TargetData(object):
         # assigning the attributes
         self.psf_flux = fout[:, 0]
 
-        if self.language == 'Australian':
-            self.psf_flux = (np.nanmedian(self.psf_flux) - self.psf_flux) + np.nanmedian(self.psf_flux)
+        # assigning the attributes
+        self.psf_flux = fout[:, 0]
 
         self.psf_bkg = bkgout
 
@@ -1193,7 +1176,6 @@ class TargetData(object):
         tdelt = np.median(np.diff(self.time))
         skip = int(np.ceil(skip/tdelt))
 
-
         if type(regressors) == str:
             if regressors == 'corner':
                 self.regressors = np.array([self.tpf[:,0,0], self.tpf[:,0,-1], self.tpf[:,-1,-1], self.tpf[:,-1,0]]).T
@@ -1203,7 +1185,6 @@ class TargetData(object):
             if self.regressors == 'corner':
                 self.regressors = np.array([self.tpf[:,0,0], self.tpf[:,0,-1], self.tpf[:,-1,-1], self.tpf[:,-1,0]]).T
                 regressors = np.array([self.tpf[:,0,0], self.tpf[:,0,-1], self.tpf[:,-1,-1], self.tpf[:,-1,0]]).T
-
 
         if regressors is None:
             regressors = self.regressors
@@ -1244,14 +1225,10 @@ class TargetData(object):
             norm_l = norm(flux[mask], qm)
 
             #cx, cy = rotate_centroids(cx[mask], cy[mask])
-            cx = cx[mask]
-            cy = cy[mask]
-            cx -= np.median(cx)
-            cy -= np.median(cy)
+            cx = cx[mask] - np.nanmedian(cx[mask])
+            cy = cy[mask] - np.nanmedian(cy[mask])
 
-
-            bkg_use = bkg[mask]
-            bkg_use -= np.min(bkg_use)
+            bkg_use = bkg[mask] - np.nanmin(bkg[mask])
 
             vv = self.cbvs[mask][:,0:modes]
 
@@ -1262,7 +1239,6 @@ class TargetData(object):
                 if np.std(vv) > 1e-10:
                     cm = np.column_stack((cm, vv[qm][skip:]))
                     cm_full = np.column_stack((cm_full, vv))
-
 
                 if np.std(bkg) > 1e-10:
                     cm = np.column_stack((cm, bkg_use[qm][skip:]))
@@ -1387,9 +1363,6 @@ class TargetData(object):
             by eleanor.
         """
         import eleanor
-
-        if self.language == 'Australian':
-            raise ValueError("These light curves are upside down. Please don't save them ...")
 
         self.set_header(lite=lite)
 

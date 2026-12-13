@@ -173,6 +173,7 @@ class Source(object):
 
         self.eleanorpath = os.path.join(os.path.expanduser('~'), '.eleanor')
 
+
         self.metadata_path = metadata_path or self.eleanorpath
 
         if not os.path.exists(self.eleanorpath):
