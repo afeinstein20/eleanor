@@ -30,6 +30,8 @@ from .ffi import use_pointing_model, load_pointing_model, centroid_quadratic
 from .postcard import Postcard, Postcard_tesscut
 from .models import Gaussian, Moffat
 from .utils import *
+from .quaternions import quaternion_file, bin_quaternions
+from .systematics import correct_systematics, quaternion_regressors, prepare_regressors
 
 __all__  = ['TargetData']
 
@@ -37,6 +39,44 @@ class TargetData(object):
     """
     Object containing the light curve, target pixel file, and related information
     for any given source.
+
+    .. warning::
+        By default, `corr_flux` is built for finding transits and eclipses, NOT for
+        studying stellar variability. The default ``'quaternion'`` correction divides
+        out a spline with knots every 1.5 days and then regresses against spacecraft
+        quaternions, which removes or distorts essentially all astrophysical
+        variability: starspot rotation, pulsations, RR Lyrae and Cepheid light
+        curves, eclipsing-binary out-of-eclipse variations, and any other intrinsic
+        brightness changes. Do not use `corr_flux` to study
+        variable stars; use `raw_flux` (or `pca_flux` / `psf_flux`) with your own
+        detrending instead.
+
+    .. note::
+        **Transit searches around young or active stars: use** ``restore_trend=True``.
+        It returns ``raw_flux`` divided by the quaternion systematics model, i.e. the
+        pointing-jitter systematics are removed but the stellar variability and the
+        transits are kept. It automatically uses BIC-chosen spline knots (see
+        `knot_spacing`), which is what keeps the stellar variability from leaking into
+        the systematics fit. Caveats:
+
+        * The variability is still in the light curve: remove it yourself before a
+          transit search, ideally with a transit-aware detrender (e.g. a biweight
+          filter) whose window is at least ~3 times the longest transit duration you
+          are looking for.
+        * Variability amplitudes and transit depths can shift by several percent, so
+          this is not a light curve for measuring stellar variability.
+        * In tests on young planet hosts (AU Mic, DS Tuc A, HD 110082, HIP 67522,
+          TOI-837, TOI-451; mostly 10-minute FFIs) it cut the point-to-point scatter by
+          roughly 10-55% relative to `raw_flux` and raised most transit S/N, with depths
+          within ~10%. Gains were smallest, or absent, for a few 30-minute-cadence and
+          faint cases (e.g. AU Mic in sector 1).
+        * Do not combine ``restore_trend=True`` with ``knot_spacing=1.5``: for stars
+          varying on timescales of a few days the leftover variability dominates the
+          systematics fit and roughly doubles the scatter.
+        * Do not use the flattened output (``restore_trend=False``) with
+          ``knot_spacing='bic'`` to search for long or single transits: its short knots
+          can absorb transits lasting more than ~4 hours (HIP 67522 c disappeared
+          entirely in testing).
 
     Parameters
     ----------
@@ -71,6 +111,27 @@ class TargetData(object):
     regressors : numpy.ndarray or str
         Extra data to regress against in the correction. Should be shape (len(data.time), N) or `'corner'`.
         If `'corner'` will use the four corner pixels of the TPF as extra information in the regression.
+    correction : str, optional
+        Systematics correction used by `corrected_flux`. `'quaternion'` (default) follows
+        Vanderburg et al. (2019): a robust basis spline for long timescales, then decorrelation
+        against TESS spacecraft quaternions with iterative 3-sigma clipping. It is designed for
+        transit and eclipse searches and REMOVES STELLAR VARIABILITY (see the warning above).
+        `'legacy'` is the previous eleanor correction (centroid, background and CBV regression).
+    knot_spacing : float, str or None, optional
+        Spline knot spacing in days for the `'quaternion'` correction, or `'bic'` to choose it
+        per light curve. The default (None) uses 1.5 days when `restore_trend` is False, which
+        protects transits in the flattened light curve, and `'bic'` when `restore_trend` is
+        True, where the spline is multiplied back in and so cannot remove transits. Setting a
+        value explicitly overrides this; see the note above before doing so.
+    quaternion_features : str, optional
+        Quaternion regressors: `'qlp'` (default; 36 series, Kunimoto et al. 2022) or
+        `'vanderburg2019'` (within-exposure standard deviation of Q1 and Q2).
+    restore_trend : bool, optional
+        If False (default), `corr_flux` is flattened: long-timescale behaviour is divided out
+        and stellar variability is removed. If True, `corr_flux` is `raw_flux` divided by the
+        quaternion systematics model only: stellar variability and transits are kept, and the
+        spline knots are chosen by BIC automatically. Recommended for transit searches around
+        young or active stars; see the note above for caveats.
 
 
     Attributes
@@ -129,7 +190,11 @@ class TargetData(object):
     best_ind : int
         Index into `all_apertures` producing the best (least noisy) lightcurve.
     corr_flux : np.ndarray
-        Systematics-corrected version of `raw_flux`.
+        Systematics-corrected version of `raw_flux`. With the default ``'quaternion'``
+        correction this light curve is FLATTENED: all stellar variability (rotation,
+        pulsations, RR Lyrae, etc.) is removed or distorted. Use it for transits and eclipses
+        only; use `raw_flux` for variable stars. With ``restore_trend=True`` the variability
+        is kept (see the note above).
     flux_err : np.ndarray
         Estimated uncertainty on `raw_flux`.
     raw_flux : np.ndarray
@@ -156,7 +221,8 @@ class TargetData(object):
 
     def __init__(self, source, height=13, width=13, save_postcard=True, do_pca=False, do_psf=False,
                  bkg_size=None, aperture_mode='normal', cal_cadences=None, try_load=True, regressors = None,
-                 language='English'):
+                 language='English', correction='quaternion', knot_spacing=None,
+                 quaternion_features='qlp', restore_trend=False):
         import eleanor
         self.source_info = source
 
@@ -165,6 +231,13 @@ class TargetData(object):
         self.psf_flux = None
         self.regressors = regressors
         self.lite = False
+
+        # systematics correction settings, used by corrected_flux()
+        self.correction = correction
+        self.knot_spacing = knot_spacing
+        self.quaternion_features = quaternion_features
+        self.restore_trend = restore_trend
+        self._regressor_cache = {}
 
         if self.source_info.premade is True:
             self.load(directory=self.source_info.fn_dir)
@@ -1149,7 +1222,128 @@ class TargetData(object):
         return np.append(corr_lc_obj_1.flux, corr_lc_obj_2.flux)
 
 
-    def corrected_flux(self, flux=None, skip=0.25, modes=3, pca=False, bkg=None, regressors=None):
+    def corrected_flux(self, flux=None, skip=0.25, modes=3, pca=False, bkg=None, regressors=None,
+                       method=None, knot_spacing=None, quaternion_features=None, restore_trend=None):
+        """Removes systematics from a light curve.
+
+        .. warning::
+            The default ``'quaternion'`` method returns a FLATTENED light curve meant for
+            transit and eclipse searches. It removes or distorts essentially all stellar
+            variability (rotation, pulsations, RR Lyrae, Cepheids, eclipsing-binary
+            variations, ...). Do not use its output to study variable stars; detrend
+            `raw_flux` yourself instead.
+
+        With ``restore_trend=True`` the output is the input flux divided by the systematics
+        model only, so variability and transits are kept, and the spline knots default to
+        ``'bic'``. This is the recommended mode for transit searches around young or active
+        stars, provided you remove the variability yourself (with a window of at least ~3
+        times the longest transit duration) before searching. See the `TargetData` note for
+        the full caveats.
+
+        With the default ``'quaternion'`` method (Vanderburg et al. 2019; Kunimoto et al. 2022):
+
+        1. cadences with a non-zero quality flag are excluded from all fits;
+        2. long-timescale behaviour is modelled with a cubic basis spline, knots roughly every
+           ``knot_spacing`` days (1.5 by default; chosen by BIC when ``restore_trend=True``) and
+           discontinuities at gaps in the data, fit with iterative 3-sigma outlier rejection,
+           and divided out;
+        3. short-timescale systematics are removed by decorrelating against regressors built
+           from the TESS spacecraft quaternions (camera frame, binned to each exposure), using
+           linear least squares with iterative 3-sigma clipping until convergence, with separate
+           coefficients for each orbit.
+
+        The quaternion file for the sector (~450 MB) is downloaded once and cached in
+        ``~/.eleanor/quaternions``. If it is unavailable, the source centroids are used as
+        regressors instead and a warning is issued.
+
+        Parameters
+        ----------
+        flux : numpy.ndarray, optional
+            Light curve to correct. Defaults to `raw_flux`.
+        regressors : numpy.ndarray or str, optional
+            Extra regressors appended to the quaternion ones, shape (len(time), N), or
+            `'corner'` for the four corner pixels of the TPF. Defaults to the `regressors`
+            given to `TargetData`.
+        method : str, optional
+            `'quaternion'` or `'legacy'`. Defaults to the `correction` given to `TargetData`.
+        knot_spacing, quaternion_features, restore_trend : optional
+            Override the values given to `TargetData` (see its documentation).
+        skip, modes, pca, bkg :
+            Only used by the `'legacy'` method. ``pca=True`` always uses the legacy code and
+            sets `pca_flux`.
+
+        Returns
+        -------
+        numpy.ndarray
+            Corrected flux, scaled to the median of ``flux``.
+        """
+        method = method or getattr(self, 'correction', 'legacy')
+        if pca or method == 'legacy':
+            return self._corrected_flux_legacy(flux=flux, skip=skip, modes=modes, pca=pca,
+                                               bkg=bkg, regressors=regressors)
+        if method != 'quaternion':
+            raise ValueError("method must be 'quaternion' or 'legacy', not {!r}".format(method))
+
+        if flux is None:
+            flux = self.raw_flux
+        if restore_trend is None:
+            restore_trend = getattr(self, 'restore_trend', False)
+        if knot_spacing is None:
+            knot_spacing = getattr(self, 'knot_spacing', None)
+        if knot_spacing is None:
+            knot_spacing = 'bic' if restore_trend else 1.5
+
+        X = self._systematics_regressors(quaternion_features, regressors)
+        corrected, info = correct_systematics(self.time, flux, self.quality == 0, regressors=X,
+                                              prepared=True, knot_spacing=knot_spacing,
+                                              orbit_break=self.find_break(),
+                                              restore_trend=restore_trend)
+        return corrected
+
+
+    def _systematics_regressors(self, features=None, extra=None):
+        """Prepared (detrended, standardized) regressors for the 'quaternion' correction.
+
+        Cached per target, since `get_lightcurve` corrects many apertures with the same ones.
+        """
+        features = features or getattr(self, 'quaternion_features', 'qlp')
+        if extra is None:
+            extra = self.regressors
+        key = (features, extra if isinstance(extra, str) or extra is None else id(extra))
+        if not hasattr(self, '_regressor_cache'):
+            self._regressor_cache = {}
+        if key in self._regressor_cache:
+            return self._regressor_cache[key]
+
+        if isinstance(extra, str):
+            if extra != 'corner':
+                raise ValueError("regressors must be an array or 'corner', not {!r}".format(extra))
+            extra = np.array([self.tpf[:, 0, 0], self.tpf[:, 0, -1],
+                              self.tpf[:, -1, -1], self.tpf[:, -1, 0]]).T
+
+        path = quaternion_file(self.source_info.sector)
+        if path is not None:
+            # quaternion TIME is on the spacecraft clock, not barycentred to the target
+            stats = bin_quaternions(path, self.source_info.camera, self.time - self.barycorr)
+            X = quaternion_regressors(stats, features)
+        else:
+            warnings.warn('TESS quaternions unavailable for sector {}; decorrelating against the '
+                          'source centroids instead.'.format(self.source_info.sector))
+            cx = np.asarray(self.centroid_xs, dtype=float)
+            cy = np.asarray(self.centroid_ys, dtype=float)
+            cx, cy = cx - np.nanmedian(cx), cy - np.nanmedian(cy)
+            X = np.column_stack((cx, cy, cx ** 2, cy ** 2))
+
+        if extra is not None:
+            extra = np.asarray(extra, dtype=float)
+            X = np.column_stack((X, extra.reshape(len(self.time), -1)))
+
+        X = prepare_regressors(self.time, X, self.quality == 0)
+        self._regressor_cache[key] = X
+        return X
+
+
+    def _corrected_flux_legacy(self, flux=None, skip=0.25, modes=3, pca=False, bkg=None, regressors=None):
         """
         Corrects for jitter in the light curve by quadratically regressing with centroid position.
         Parameters
@@ -1295,6 +1489,29 @@ class TargetData(object):
                                      comment='eleanor version used for light curve production'))
         self.header.append(fits.Card(keyword='LITE', value=lite,
                                      comment='eleanor-lite keyword for saving light curves'))
+        correction = getattr(self, 'correction', 'legacy')
+        self.header.append(fits.Card(keyword='CORRMETH', value=correction,
+                                     comment='CORR_FLUX systematics correction method'))
+        if correction == 'quaternion':
+            knots = getattr(self, 'knot_spacing', None)
+            if knots is None:
+                knots = 'bic' if getattr(self, 'restore_trend', False) else 1.5
+            self.header.append(fits.Card(keyword='KNOTSPAC', value=str(knots),
+                                         comment='[d] CORR_FLUX spline knot spacing'))
+            restored = bool(getattr(self, 'restore_trend', False))
+            self.header.append(fits.Card(keyword='RESTTRND', value=restored,
+                                         comment='CORR_FLUX = flux / systematics model only'))
+            self.header.append(fits.Card(keyword='VARREMOV', value=not restored,
+                                         comment='CORR_FLUX has stellar variability removed'))
+            if restored:
+                self.header.add_comment('CORR_FLUX = RAW_FLUX divided by the quaternion systematics model '
+                                        '(restore_trend=True): variability and transits are kept, but '
+                                        'amplitudes and depths can shift by several percent. Remove the '
+                                        'variability yourself before a transit search.')
+            else:
+                self.header.add_comment('CORR_FLUX is flattened for transit/eclipse searches: stellar '
+                                        'variability (rotation, pulsation, RR Lyrae, ...) is removed. '
+                                        'Use RAW_FLUX to study variable stars.')
         self.header.append(fits.Card(keyword='TIC_ID', value=self.source_info.tic,
                                      comment='TESS Input Catalog ID'))
         self.header.append(fits.Card(keyword='TMAG', value=self.source_info.tess_mag,
@@ -1653,7 +1870,9 @@ class TargetData(object):
         ----------
         flux : np.ndarray, optional
              An array of flux. Default is
-             eleanor.TargetData.corr_flux.
+             eleanor.TargetData.corr_flux, which with the default 'quaternion'
+             correction has all stellar variability removed. For variable stars
+             pass ``flux=data.raw_flux`` instead.
 
         quality_mask : np.ndarray, optional
              An array of quality flags. Default is
