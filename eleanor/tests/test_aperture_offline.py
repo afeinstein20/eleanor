@@ -12,3 +12,13 @@ def test_custom_aperture_default_is_centered():
     y, x = np.mgrid[:9, :21]
     assert np.sum(x * data.aperture) / data.aperture.sum() == pytest.approx(10)
     assert np.sum(y * data.aperture) / data.aperture.sum() == pytest.approx(4)
+
+
+def test_center_of_mass_x_is_column():
+    data = make_targetdata()
+    y, x = np.mgrid[:13, :13]
+    data.tpf = np.exp(-((x - 8)**2 + (y - 5)**2) / 2.0)[None]
+    data.aperture = np.ones((13, 13))
+    data.center_of_mass()
+    assert data.x_com[0] == pytest.approx(8, abs=1e-6)
+    assert data.y_com[0] == pytest.approx(5, abs=1e-6)
