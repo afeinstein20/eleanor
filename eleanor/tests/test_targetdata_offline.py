@@ -40,12 +40,10 @@ def make_targetdata(ncad=400, size=13, cutout=21, seed=42):
     data.tpf = raw[:, lo:hi, lo:hi]
     data.tpf_err = rng.uniform(1.0, 3.0, data.tpf.shape)
 
-    # background estimates: TPF level with a noise term eps, postcard level
-    # such that the TPF-level light curve (tpf + flux_bkg - 2 tpf_flux_bkg)
-    # is exactly free of it, so that get_lightcurve() selects 'TPF_LEVEL'
-    eps = rng.normal(0, 30.0, ncad)
-    data.tpf_flux_bkg = b + eps
-    data.flux_bkg = b + 2 * eps
+    # background estimates: exact at TPF level, noisy at postcard level, so
+    # that get_lightcurve() selects 'TPF_LEVEL'
+    data.tpf_flux_bkg = b.copy()
+    data.flux_bkg = b + rng.normal(0, 30.0, ncad)
 
     data.tpf_star_x = data.tpf_star_y = size // 2
     data.create_apertures(size, size)

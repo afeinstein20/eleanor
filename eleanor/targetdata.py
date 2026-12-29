@@ -654,7 +654,9 @@ class TargetData(object):
 
         if self.source_info.tc == True:
             for epoch in range(len(self.time)):
-                self.tpf[epoch] -= self.tpf_flux_bkg[epoch]
+                # as in the eleanor postcards: subtract the postcard-level
+                # background here, the TPF-level one is swapped in below
+                self.tpf[epoch] -= self.flux_bkg[epoch]
 
         pc_stds  = np.ones(len(self.all_apertures))
         tpf_stds = np.ones(len(self.all_apertures))
@@ -756,11 +758,16 @@ class TargetData(object):
         if self.bkg_type == 'PC_LEVEL':
             self.all_raw_flux  = np.array(all_raw_lc_pc_sub)
             self.all_corr_flux = np.array(all_corr_lc_pc_sub)
-            self.tpf += self.tpf_flux_bkg[:, None, None]
+            if self.source_info.tc:
+                self.tpf += self.flux_bkg[:, None, None]
+            else:
+                self.tpf += self.tpf_flux_bkg[:, None, None]
 
         elif self.bkg_type == 'TPF_LEVEL':
             self.all_raw_flux  = np.array(all_raw_lc_tpf_sub)
             self.all_corr_flux = np.array(all_corr_lc_tpf_sub)
+            if self.source_info.tc:
+                self.tpf += (self.flux_bkg - self.tpf_flux_bkg)[:, None, None]
 
         elif self.bkg_type == '2D_BKG_MODEL':
             self.all_raw_flux  = np.array(all_raw_lc_tpf_2d_sub)
@@ -1405,6 +1412,9 @@ class TargetData(object):
 
         if self.bkg_type == "PC_LEVEL":
             ext1['FLUX_BKG'] = self.flux_bkg
+        elif self.bkg_type == "TPF_LEVEL":
+            # total background; do not add the postcard-level one again
+            ext1['FLUX_BKG'] = self.tpf_flux_bkg
         else:
             ext1['FLUX_BKG'] = self.flux_bkg + self.tpf_flux_bkg
 
