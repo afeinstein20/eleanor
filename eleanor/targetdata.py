@@ -683,13 +683,17 @@ class TargetData(object):
             ## Remove something from all_raw_lc before passing into jitter_corr ##
             try:
                 norm = np.nansum(self.all_apertures[a], axis=1)
-                all_corr_lc_pc_sub[a] = self.corrected_flux(flux=all_raw_lc_pc_sub[a]/np.nanmedian(np.abs(all_raw_lc_pc_sub[a])),
+                # the corrected light curves are scaled back by the same factors
+                pc_scale = np.nanmedian(np.abs(all_raw_lc_pc_sub[a]))
+                tpf_scale = np.nanmedian(np.abs(all_raw_lc_tpf_sub[a]))
+                all_corr_lc_pc_sub[a] = self.corrected_flux(flux=all_raw_lc_pc_sub[a]/pc_scale,
                                                            bkg=self.flux_bkg[:, None] * norm)
-                all_corr_lc_tpf_sub[a]= self.corrected_flux(flux=all_raw_lc_tpf_sub[a]/np.nanmedian(np.abs(all_raw_lc_tpf_sub[a])),
+                all_corr_lc_tpf_sub[a]= self.corrected_flux(flux=all_raw_lc_tpf_sub[a]/tpf_scale,
                                                             bkg=self.tpf_flux_bkg[:, None] * norm)
 
                 if self.source_info.tc == False:
-                    all_corr_lc_tpf_2d_sub[a] = self.corrected_flux(flux=all_raw_lc_tpf_2d_sub[a]/np.nanmedian(np.abs(all_raw_lc_tpf_2d_sub[a])),
+                    scale_2d = np.nanmedian(np.abs(all_raw_lc_tpf_2d_sub[a]))
+                    all_corr_lc_tpf_2d_sub[a] = self.corrected_flux(flux=all_raw_lc_tpf_2d_sub[a]/scale_2d,
                                                                     bkg=np.nansum(self.bkg_tpf*self.all_apertures[a], axis=(1,2)))
 
             except IndexError:
@@ -702,10 +706,10 @@ class TargetData(object):
 
             if self.source_info.tc == False:
                 stds_2d[a] = get_flattened_sigma(all_corr_lc_tpf_2d_sub[a][q][self.cal_cadences[0]:self.cal_cadences[1]])
-                all_corr_lc_tpf_2d_sub[a] = all_corr_lc_tpf_2d_sub[a] * np.nanmedian(all_raw_lc_tpf_2d_sub[a])
+                all_corr_lc_tpf_2d_sub[a] = all_corr_lc_tpf_2d_sub[a] * scale_2d
 
-            all_corr_lc_pc_sub[a]  = all_corr_lc_pc_sub[a]  * np.nanmedian(all_raw_lc_pc_sub[a])
-            all_corr_lc_tpf_sub[a] = all_corr_lc_tpf_sub[a] * np.nanmedian(all_raw_lc_tpf_sub[a])
+            all_corr_lc_pc_sub[a]  = all_corr_lc_pc_sub[a]  * pc_scale
+            all_corr_lc_tpf_sub[a] = all_corr_lc_tpf_sub[a] * tpf_scale
 
 
         if self.aperture_mode == 1:
