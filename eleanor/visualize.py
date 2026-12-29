@@ -222,7 +222,7 @@ class Visualize(object):
                 x = time[q]
 
             elif data_type.lower() == 'amplitude':
-                lc = lk.LightCurve(time=time, flux=corr_flux)
+                lc = lk.LightCurve(time=time[q], flux=corr_flux[q])
                 pg = lc.normalize().to_periodogram(minimum_frequency=freq_range[0],
                                                                      maximum_frequency=freq_range[1])
 
@@ -231,7 +231,7 @@ class Visualize(object):
                 x = time[q]
 
             elif data_type.lower() == 'periodogram':
-                LS = LombScargle(time, corr_flux)
+                LS = LombScargle(time[q], corr_flux[q])
                 freq, power = LS.autopower(minimum_frequency=freq_range[0],
                                                                      maximum_frequency=freq_range[1],
                                                                      method='fast')
@@ -452,6 +452,18 @@ class Visualize(object):
         result = result[result.Gmag < magnitude_limit]
         if len(result) == 0:
             raise no_targets_found_message
+        # Propagate the positions from the Gaia DR2 epoch (J2015.5)
+        try:
+            year = ((tpf.time[0].jd - 2457206.375) * u.day).to(u.year)
+        except:
+            year = ((tpf.astropy_time[0].jd - 2457206.375) * u.day).to(u.year)
+        pmra = ((np.nan_to_num(np.asarray(result.pmRA)) * u.milliarcsecond/u.year) * year).to(u.deg).value
+        pmdec = ((np.nan_to_num(np.asarray(result.pmDE)) * u.milliarcsecond/u.year) * year).to(u.deg).value
+        dec = np.asarray(result.DE_ICRS)
+        # pmRA includes the factor cos(dec)
+        result = result.assign(RA_ICRS=result.RA_ICRS + pmra / np.cos(np.deg2rad(dec)),
+                               DE_ICRS=result.DE_ICRS + pmdec)
+
         radecs = np.vstack([result['RA_ICRS'], result['DE_ICRS']]).T
 
         coords = tpf.wcs.all_world2pix(radecs, 0)
@@ -462,15 +474,6 @@ class Visualize(object):
                  self.obj.tpf_star_y != int(np.floor(self.obj.tpf.shape[2] / 2)))):
             coords[:, 0] -= int(np.floor(self.obj.tpf.shape[1] / 2) + 1) - self.obj.tpf_star_x
             coords[:, 1] -= int(np.floor(self.obj.tpf.shape[2] / 2) + 1) - self.obj.tpf_star_y
-
-        try:
-            year = ((tpf.time[0].jd - 2457206.375) * u.day).to(u.year)
-        except:
-            year = ((tpf.astropy_time[0].jd - 2457206.375) * u.day).to(u.year)
-        pmra = ((np.nan_to_num(np.asarray(result.pmRA)) * u.milliarcsecond/u.year) * year).to(u.arcsec).value
-        pmdec = ((np.nan_to_num(np.asarray(result.pmDE)) * u.milliarcsecond/u.year) * year).to(u.arcsec).value
-        result.RA_ICRS += pmra
-        result.DE_ICRS += pmdec
 
         # Gently size the points by their Gaia magnitude
         sizes = 10000.0 / 2**(result['Gmag']/2)
