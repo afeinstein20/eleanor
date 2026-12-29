@@ -607,7 +607,7 @@ class TargetData(object):
             lc_err = np.zeros(len(self.tpf))
             for cad in range(len(self.tpf)):
                 lc[cad]     = np.nansum( self.tpf[cad] * mask)
-                lc_err[cad] = np.sqrt( np.nansum( self.tpf_err[cad]**2 * mask))
+                lc_err[cad] = np.sqrt( np.nansum( self.tpf_err[cad]**2 * mask**2))
             self.raw_flux   = np.array(lc)
             self.corr_flux  = self.corrected_flux(flux=lc, skip=0.25)
             self.flux_err   = np.array(lc_err)
@@ -658,7 +658,7 @@ class TargetData(object):
 
         for a in range(len(self.all_apertures)):
             try:
-                all_lc_err[a] = np.sqrt( np.nansum(self.tpf_err**2 * self.all_apertures[a], axis=(1,2)))
+                all_lc_err[a] = np.sqrt( np.nansum(self.tpf_err**2 * self.all_apertures[a]**2, axis=(1,2)))
                 all_raw_lc_pc_sub[a] = np.nansum( (self.tpf * self.all_apertures[a]), axis=(1,2) )
                 all_raw_lc_tpf_sub[a]  = np.nansum( (bkg_subbed * self.all_apertures[a]), axis=(1,2) )
 
