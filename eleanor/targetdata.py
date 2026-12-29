@@ -1218,14 +1218,17 @@ class TargetData(object):
             bady = np.where(np.abs(cy - np.nanmedian(cy)) > 3*np.std(cy))[0]
 
             # temp_lc = lightcurve.LightCurve(t, flux).flatten()
-            tmp_flux = np.copy(flux[np.isfinite(flux)], order="C")
+            finite = np.isfinite(flux)
+            tmp_flux = np.copy(flux[finite], order="C")
             tmp_flux[:] /= savgol_filter(tmp_flux, 101, 2)
             SC = sigma_clip(tmp_flux, sigma_upper=3.5, sigma_lower=3.5)
 
             quality[badx] = -999
             quality[bady] = -999
 
-            quality[SC.mask == True] = -999
+            # SC.mask refers to the finite cadences only
+            quality[np.flatnonzero(finite)[SC.mask == True]] = -999
+            quality[~finite] = -999
 
             qm = quality[mask] == 0
 

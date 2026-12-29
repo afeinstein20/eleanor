@@ -92,3 +92,28 @@ def test_repeated_get_lightcurve_tc():
     np.testing.assert_allclose(data.corr_flux, corr1, rtol=1e-10)
     np.testing.assert_allclose(data.tpf, tpf1, rtol=1e-12)
     np.testing.assert_array_equal(data.bkg_tpf, cutout_before)
+
+
+def test_corrected_flux_with_nan():
+    """A non-finite cadence in the input flux must not raise and must not
+    affect the correction of the other cadences."""
+    data = make_targetdata()
+    rng = np.random.default_rng(3)
+    flux = 1000.0 + rng.normal(0, 1.0, len(data.time))
+    bkg = data.flux_bkg
+
+    ref = data.corrected_flux(flux=flux, bkg=bkg)
+
+    flux_nan = flux.copy()
+    flux_nan[50] = np.nan
+    corr = data.corrected_flux(flux=flux_nan, bkg=bkg)
+
+    assert corr.shape == flux.shape
+    assert np.isnan(corr[50])
+    good = np.arange(len(flux)) != 50
+    assert np.all(np.isfinite(corr[good]))
+    # cadence 50 is in the first orbit; the second orbit is unchanged up to
+    # the median of the input flux, which corrected_flux() adds back
+    s = data.find_break()
+    np.testing.assert_allclose(corr[s:] - np.nanmedian(flux_nan),
+                               ref[s:] - np.median(flux), atol=1e-8)
