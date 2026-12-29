@@ -23,7 +23,7 @@ install_reqs = [
     # photutils will change depending on the python version
     'photutils==1.11.0; python_version < "3.10"',
     'photutils==2.0.2; python_version == "3.10"',
-    'photutils==3.0.0; python_version >= "3.12"'
+    'photutils==3.0.0; python_version >= "3.12"',
     "requests",
     "scipy",
     "tess-point",

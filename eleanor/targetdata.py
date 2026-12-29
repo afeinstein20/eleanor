@@ -931,14 +931,17 @@ class TargetData(object):
                 err_arr = (self.tpf_err + 0.0) ** 2
             else:
                 err_arr = np.ones_like(data_arr)
+        else:
+            # the likelihood uses variances; do not modify the user's array
+            err_arr = np.array(err_arr, dtype=float) ** 2
 
         if bkg_arr is None:
             bkg_arr = self.flux_bkg + 0.0
 
         if yc is None:
-            yc = 0.5 * np.ones(nstars) * np.shape(data_arr[0])[1]
+            yc = 0.5 * np.ones(nstars) * (np.shape(data_arr[0])[0] - 1)
         if xc is None:
-            xc = 0.5 * np.ones(nstars) * np.shape(data_arr[0])[0]
+            xc = 0.5 * np.ones(nstars) * (np.shape(data_arr[0])[1] - 1)
 
         # Determining where to mask
         dsum = np.nansum(data_arr, axis=(0))
@@ -957,7 +960,7 @@ class TargetData(object):
         if ignore_pixels is not None:
             tpfsum = np.nansum(data_arr, axis=(0))
             percentile = 100-ignore_pixels
-            tpfsum[int(xc[0]-1.5):int(xc[0]+2.5),int(yc[0]-1.5):int(yc[0]+2.5)] = 0.0
+            tpfsum[int(yc[0]-1.5):int(yc[0]+2.5),int(xc[0]-1.5):int(xc[0]+2.5)] = 0.0
             err_arr[:, tpfsum > np.percentile(dsum, percentile)] = np.inf
 
         if len(xc) != nstars:
@@ -972,13 +975,19 @@ class TargetData(object):
         elif model.lower() == 'moffat':
             model_obj = Moffat(shape=data_arr.shape[1:], col_ref=0, row_ref=0)
 
-        @jax.jit
+        # Fluxes and background are fitted in units of the brightest pixel, so
+        # that all parameters are of order unity
+        scale = np.nanmax(np.abs(data_arr))
+        if not scale > 0:
+            scale = 1.0
+
+        # Parameters: nstars fluxes, xshift, yshift, a, rho, c, (beta,) background.
+        # b = rho * sqrt(a * c) with |rho| < 1 keeps [a b; b c] positive definite.
         def nll_func(p, data, err, bkg_val):
-            #jax.debug.print("Evaluating NLL for flux {f}", f=p[0]) # Uncomment to test
-            # Scale flux back up if you applied normalization earlier
-            flux = p[:nstars]
-            xsh, ysh, a, b, c = p[nstars:nstars+5]
-            bkg = p[-1]
+            flux = p[:nstars] * scale
+            xsh, ysh, a, rho, c = p[nstars:nstars+5]
+            b = rho * jnp.sqrt(a * c)
+            bkg = p[-1] * scale
 
             if model.lower() == 'moffat':
                 args = (p[nstars+5],)
@@ -991,17 +1000,15 @@ class TargetData(object):
 
             eps = 1e-10
 
-            # Use jax.lax.cond for efficient branching inside JIT
-            def gaussian_likelihood():
+            if likelihood.lower() == 'gaussian':
                 return jnp.nansum((mean - data)**2.0 / (err + eps))
+            return jnp.nansum((mean + bkg_val) - (data + bkg_val) * jnp.log(mean + bkg_val + eps))
 
-            def poisson_likelihood():
-                # FIXED: Ensure jnp.log is used, and add eps for numerical stability
-                return jnp.nansum((mean + bkg_val) - (data + bkg_val) * jnp.log(mean + bkg_val + eps))
+        nll_and_grad = jax.jit(jax.value_and_grad(nll_func))
 
-            return jax.lax.cond(likelihood.lower() == 'gaussian',
-                                gaussian_likelihood,
-                                poisson_likelihood)
+        def objective(p, *args):
+            val, grad = nll_and_grad(p, *args)
+            return float(val), np.array(grad, dtype=float)
 
         # optimization loop
         fout   = np.zeros((len(data_arr), nstars))
@@ -1011,48 +1018,50 @@ class TargetData(object):
         # array for best-fit output parameters
         aout, bout, cout, xout, yout = [np.zeros(len(data_arr)) for _ in range(5)]
 
-        p0 = [np.nanmax(data_arr), 0.0, 0.0, 1.0, 0.0, 1.0, np.nanmedian(bkg_arr)]
-
+        shape0 = [0.0, 0.0, 1.0, 0.0, 1.0] # xshift, yshift, a, rho, c
         if model.lower() == 'moffat':
-            p0.append(1.0)
             betaout = np.zeros(len(data_arr))
-            bounds  = ((0.0, np.inf),
-                       (-2.0, 2.0), # xshift
-                       (-2.0, 2.0), # yshift
-                       (0, 3.0),    # a
-                       (-0.5, 0.5), # b
-                       (0.0, 3.0),  # c
-                       (0.0, 10.0), # beta
-                       (None, None) # background
-                      )
+            shape0 += [1.0]
+            shape_bounds = [(-2.0, 2.0),   # xshift
+                            (-2.0, 2.0),   # yshift
+                            (1e-3, 3.0),   # a
+                            (-0.99, 0.99), # rho
+                            (1e-3, 3.0),   # c
+                            (0.1, 10.0)]   # beta
         else:
             betaout = None
-            bounds  = ((0.0, np.inf),
-                       (-1.0, 1.0), # xshift
-                       (-1.0, 1.0), # yshift
-                       (0.0, np.inf), # a
-                       (-0.5, 0.5), # b
-                       (0.0, np.inf), # c
-                       (None, None) # background
-                      )
+            shape_bounds = [(-1.0, 1.0),    # xshift
+                            (-1.0, 1.0),    # yshift
+                            (1e-3, np.inf), # a
+                            (-0.99, 0.99),  # rho
+                            (1e-3, np.inf)] # c
 
-        for i in tqdm(range(len(data_arr))):
+        bounds = [(0.0, np.inf)] * nstars + shape_bounds + [(None, None)]
+        p0 = np.array([0.0] * nstars + shape0 + [0.0])
 
-            p0[0]  = np.nanmax(data_arr[i])
-            p0[-1] = np.nanmedian(bkg_arr[i])
+        # single precision (the jax default) is not sufficient for the fit
+        if hasattr(jax, 'enable_x64'):
+            enable_x64 = jax.enable_x64
+        else: # older jax versions
+            enable_x64 = jax.experimental.enable_x64
+        with enable_x64(True):
+            for i in tqdm(range(len(data_arr))):
 
-            res = minimize(lambda p: np.array(nll_func(p, data_arr[i], err_arr[i], bkg_arr[i])),
-                           x0=p0, method='L-BFGS-B', tol=1e-9, bounds=bounds)
+                excess = np.nansum(data_arr[i] - np.nanmedian(data_arr[i]))
+                p0[:nstars] = max(excess / nstars / scale, 1e-3)
+                p0[-1] = np.nanmedian(bkg_arr[i]) / scale
 
-            fout[i], bkgout[i], llout[i] = res.x[:nstars], res.x[-1], res.fun
-            aout[i], bout[i], cout[i], xout[i], yout[i] = res.x[nstars:nstars+5]
+                res = minimize(objective, x0=p0, args=(data_arr[i], err_arr[i], bkg_arr[i]),
+                               jac=True, method='L-BFGS-B', tol=1e-9, bounds=bounds)
 
-            if betaout is not None:
-                betaout[i] = res.x[nstars+5]
-            p0 = res.x
+                fout[i], bkgout[i], llout[i] = res.x[:nstars] * scale, res.x[-1] * scale, res.fun
+                xout[i], yout[i], aout[i], rho, cout[i] = res.x[nstars:nstars+5]
+                bout[i] = rho * np.sqrt(aout[i] * cout[i])
 
-        # assigning the attributes
-        self.psf_flux = fout[:, 0]
+                if betaout is not None:
+                    betaout[i] = res.x[nstars+5]
+                if np.all(np.isfinite(res.x)):
+                    p0 = np.array(res.x)
 
         # assigning the attributes
         self.psf_flux = fout[:, 0]
@@ -1063,7 +1072,7 @@ class TargetData(object):
             self.psf_a, self.psf_b, self.psf_c = aout, bout, cout
             self.psf_x, self.psf_y, self.psf_ll = xout, yout, llout
 
-            if model == 'moffat':
+            if model.lower() == 'moffat':
                 self.psf_beta = betaout
             if nstars > 1:
                 self.all_psf = fout
