@@ -812,7 +812,10 @@ class TargetData(object):
                 self.source_info.chip
             )
             matrix_file = np.loadtxt(cbvs_path)
-            ### print("DBGt", len(matrix_file), len(self.tpf))
+            if (self.source_info.sector == 65 and self.source_info.camera == 4 and
+                    self.source_info.chip == 4 and len(matrix_file) != len(self.tpf)):
+                # this CCD has fewer cadences than the others
+                matrix_file = np.append(matrix_file[:6448], matrix_file[7910:], axis=0)
             if len(matrix_file) != len(self.tpf):
                 # Workaround for general problem of
                 # https://github.com/afeinstein20/eleanor/issues/267
@@ -827,10 +830,6 @@ class TargetData(object):
                 matrix_file = np.loadtxt(cbvs_path)
 
             cbvs = np.asarray(matrix_file)
-            if self.source_info.sector == 65:
-                if self.source_info.camera == 4:
-                    if self.source_info.chip == 4:
-                        cbvs = np.append(cbvs[:6448],cbvs[7910:])
             self.cbvs = np.reshape(cbvs, (len(self.time), 16))
 
         except Exception as e:
