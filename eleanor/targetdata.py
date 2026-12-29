@@ -483,6 +483,8 @@ class TargetData(object):
 
         clist = [1.25, 2.5, 3.5, 4]
         rlist = [3, 3, 5, 4.1]
+        # names must be unique: they are used as column names in save()
+        rnames = ['3_rotated_square', '3_square', '5_square', '4.1_square']
         theta = [np.pi/4., 0, np.pi/4., 0]
 
         # Creates 2 and 3 pixel apertures
@@ -522,7 +524,7 @@ class TargetData(object):
 
             for method in ['center', 'exact']:
                 cmask, cname = cap.to_mask(method=method).to_image(shape=shape), '{}_circle_{}'.format(clist[i], method)
-                rmask, rname = rap.to_mask(method=method).to_image(shape=shape), '{}_square_{}'.format(rlist[i], method)
+                rmask, rname = rap.to_mask(method=method).to_image(shape=shape), '{}_{}'.format(rnames[i], method)
 
                 if cmask is not None and cmask.sum() > 0:
                     all_apertures.append(cmask)
@@ -627,6 +629,7 @@ class TargetData(object):
 
             self.all_apertures = np.zeros((1, np.shape(self.tpf[0])[0], np.shape(self.tpf[0])[1]))
             self.all_apertures[0] = self.aperture
+            self.aperture_names = np.array(['custom'])
 
         self.all_flux_err  = None
 
@@ -1518,10 +1521,8 @@ class TargetData(object):
         cols  = hdu[2].columns.names
         table = hdu[2].data
         for i in cols:
-            if i == 'custom':
-                self.custom_aperture = table[i]
             # ignore the TPFs if saved in lite mode
-            elif i not in ['TPF', 'TPF_ERR']:
+            if i not in ['TPF', 'TPF_ERR']:
                 self.all_apertures.append(table[i])
             # include the chosen aperture in all_apertures as well as selecting
             # it here
@@ -1555,7 +1556,8 @@ class TargetData(object):
             names = [hdr['aperture']]
 
 
-        self.aperture_names = np.unique(names)
+        # unique names in the order of all_raw_flux, all_apertures, ...
+        self.aperture_names = np.array(list(dict.fromkeys(names)))
         self.best_ind = np.where(self.aperture_names == hdr['aperture'])[0][0]
 
 
@@ -1641,18 +1643,23 @@ class TargetData(object):
         sectors = np.zeros(len(objects), dtype=int)
         for i in range(len(objects)):
             sectors[i] = objects[i].source_info.sector
-        sectors, objects = zip(*sorted(zip(sectors, objects)))
+        objects = [objects[i] for i in np.argsort(sectors, kind='stable')]
 
         # stitches lists
         for o in objects:
             t = np.append(t, o.time)
             q = np.append(q, o.quality)
-            e = np.append(e, o.flux_err)
 
             if flux == 'corrected':
-                f = np.append(f, o.corr_flux/np.nanmedian(o.corr_flux))
+                y = o.corr_flux
             elif flux == 'raw':
-                f = np.append(f, o.raw_flux/np.nanmedian(o.raw_flux))
+                y = o.raw_flux
+            else:
+                raise ValueError("flux must be 'corrected' or 'raw'")
+
+            # the errors are normalized as the fluxes
+            f = np.append(f, y/np.nanmedian(y))
+            e = np.append(e, o.flux_err/np.abs(np.nanmedian(y)))
 
         return t, f, q, e
 

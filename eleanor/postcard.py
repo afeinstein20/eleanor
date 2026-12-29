@@ -34,7 +34,7 @@ class Postcard(object):
     Attributes
     ----------
     dimensions : tuple
-        (`x`, `y`, `time`) dimensions of postcard.
+        (`time`, `y`, `x`) dimensions of postcard.
     flux, flux_err : numpy.ndarray
         Arrays of shape `postcard.dimensions` containing flux or error on flux
         for each pixel.
@@ -89,18 +89,18 @@ class Postcard(object):
         if scale == 'log':
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore')
-                dat = np.log10(self.flux[:, :, frame])
+                dat = np.log10(self.flux[frame])
                 dat[~np.isfinite(dat)] = np.nan
         else:
-            dat = self.flux[:, :, frame]
+            dat = self.flux[frame]
 
         if ('vmin' not in kwargs) & ('vmax' not in kwargs):
             kwargs['vmin'] = np.nanpercentile(dat, 1)
             kwargs['vmax'] = np.nanpercentile(dat, 99)
 
         im = ax.imshow(dat, **kwargs)
-        ax.set_xlabel('Row')
-        ax.set_ylabel('Column')
+        ax.set_xlabel('Column')
+        ax.set_ylabel('Row')
         cbar = plt.colorbar(im, ax=ax)
         if scale == 'log':
             cbar.set_label('log$_{10}$ Flux')
@@ -108,10 +108,9 @@ class Postcard(object):
             cbar.set_label('Flux')
 
         # Reset the x/y ticks to the position in the ACTUAL FFI.
-        xticks = ax.get_xticks() + self.center_xy[0]
-        yticks = ax.get_yticks() + self.center_xy[1]
-        ax.set_xticklabels(xticks)
-        ax.set_yticklabels(yticks)
+        x0, y0 = self.origin_xy
+        ax.xaxis.set_major_formatter(lambda x, pos: '{:g}'.format(x + x0))
+        ax.yaxis.set_major_formatter(lambda y, pos: '{:g}'.format(y + y0))
         return ax
 
     def find_sources(self):
@@ -123,7 +122,7 @@ class Postcard(object):
             All the sources in a postcard with TIC IDs or Gaia IDs.
         """
         result = crossmatch_by_position(self.center_radec, 0.5, 'Mast.Tic.Crossmatch').to_pandas()
-        result = result[['MatchID', 'MatchRA', 'MatchDEC', 'pmRA', 'pmDEC', 'Tmag']]
+        result = result[['MatchID', 'MatchRa', 'MatchDEC', 'pmRA', 'pmDEC', 'Tmag']]
         result.columns = ['TessID', 'RA', 'Dec', 'pmRA', 'pmDEC', 'Tmag']
         return result
 
@@ -198,7 +197,7 @@ class Postcard_tesscut(object):
     Attributes
     ----------
     dimensions : tuple
-        (`x`, `y`, `time`) dimensions of postcard.
+        (`time`, `y`, `x`) dimensions of postcard.
     flux, flux_err : numpy.ndarray
         Arrays of shape `postcard.dimensions` containing flux or error on flux
         for each pixel.
@@ -253,18 +252,18 @@ class Postcard_tesscut(object):
         if scale == 'log':
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore')
-                dat = np.log10(self.flux[:, :, frame])
+                dat = np.log10(self.flux[frame])
                 dat[~np.isfinite(dat)] = np.nan
         else:
-            dat = self.flux[:, :, frame]
+            dat = self.flux[frame]
 
         if ('vmin' not in kwargs) & ('vmax' not in kwargs):
             kwargs['vmin'] = np.nanpercentile(dat, 1)
             kwargs['vmax'] = np.nanpercentile(dat, 99)
 
         im = ax.imshow(dat, **kwargs)
-        ax.set_xlabel('Row')
-        ax.set_ylabel('Column')
+        ax.set_xlabel('Column')
+        ax.set_ylabel('Row')
         cbar = plt.colorbar(im, ax=ax)
         if scale == 'log':
             cbar.set_label('log$_{10}$ Flux')
@@ -272,10 +271,9 @@ class Postcard_tesscut(object):
             cbar.set_label('Flux')
 
         # Reset the x/y ticks to the position in the ACTUAL FFI.
-        xticks = ax.get_xticks() + self.center_xy[0]
-        yticks = ax.get_yticks() + self.center_xy[1]
-        ax.set_xticklabels(xticks)
-        ax.set_yticklabels(yticks)
+        x0, y0 = self.origin_xy
+        ax.xaxis.set_major_formatter(lambda x, pos: '{:g}'.format(x + x0))
+        ax.yaxis.set_major_formatter(lambda y, pos: '{:g}'.format(y + y0))
         return ax
 
     def find_sources(self):
@@ -287,7 +285,7 @@ class Postcard_tesscut(object):
             All the sources in a postcard with TIC IDs or Gaia IDs.
         """
         result = crossmatch_by_position(self.center_radec, 0.5, 'Mast.Tic.Crossmatch').to_pandas()
-        result = result[['MatchID', 'MatchRA', 'MatchDEC', 'pmRA', 'pmDEC', 'Tmag']]
+        result = result[['MatchID', 'MatchRa', 'MatchDEC', 'pmRA', 'pmDEC', 'Tmag']]
         result.columns = ['TessID', 'RA', 'Dec', 'pmRA', 'pmDEC', 'Tmag']
         return result
 
@@ -302,11 +300,12 @@ class Postcard_tesscut(object):
 
     @property
     def center_xy(self):
-        return (self.header['1CRV4P']+16,  self.header['1CRV4P']+16)
+        x0, y0 = self.origin_xy
+        return (x0 + self.dimensions[2]//2, y0 + self.dimensions[1]//2)
 
     @property
     def origin_xy(self):
-        return (self.header['1CRV4P'], self.header['1CRV4P'])
+        return (self.header['1CRV4P'], self.header['2CRV4P'])
 
     @property
     def flux(self):

@@ -83,7 +83,7 @@ def multi_sectors(sectors, tic=None, gaia=None,
 
     for s in sectors:
         try:
-            star = Source(tic=tic, gaia=gaia, coords=coords, sector=int(s), tc=tc,
+            star = Source(tic=tic, gaia=gaia, coords=coords, name=name, sector=int(s), tc=tc,
                           local=local, post_dir=post_dir, pm_dir=pm_dir,
                           metadata_path=metadata_path, tesscut_size=tesscut_size)
         except SearchError:
@@ -228,7 +228,7 @@ class Source(object):
             if self.coords is not None:
                 if type(self.coords) is SkyCoord:
                     self.coords = (self.coords.ra.degree, self.coords.dec.degree)
-                elif (len(self.coords) == 2) & (all(isinstance(c, float) for c in self.coords) | all(isinstance(c, int) for c in self.coords) ):
+                elif (len(self.coords) == 2) & all(isinstance(c, (int, float, np.integer, np.floating)) for c in self.coords):
                     self.coords = coords
                 else:
                     assert False, ("Source: invalid coords. Valid input types are: "
@@ -464,7 +464,9 @@ class Source(object):
         xcoord = cutout[1].header['1CRV4P']
         ycoord = cutout[1].header['2CRV4P']
 
-        self.position_on_chip = np.array([xcoord, ycoord])
+        # 1CRV4P and 2CRV4P refer to the first pixel of the cutout; the target is on the central one
+        ny, nx = cutout[1].data['FLUX'].shape[1:]
+        self.position_on_chip = np.array([xcoord + nx//2, ycoord + ny//2])
 
 
     def search_tesscut(self, download_dir, coords):
@@ -473,12 +475,14 @@ class Source(object):
         ra = format(coords.ra.deg, '.6f')
         dec = format(coords.dec.deg, '.6f')
 
-        if isinstance(self.tesscut_size, int):
+        if np.ndim(self.tesscut_size) == 0:
+            size = getattr(self.tesscut_size, 'value', self.tesscut_size)   # astropy Quantity
+            size = '{:g}'.format(size)
             tesscut_fn = "tess-s{0:04d}-{1}-{2}_{3}_{4}_{5}x{6}_astrocut.fits".format(self.sector,
                                                                                   self.camera,
                                                                                   self.chip,
                                                                                   ra, dec,
-                                                                                  self.tesscut_size, self.tesscut_size)
+                                                                                  size, size)
         else:
             tesscut_fn = "tess-s{0:04d}-{1}-{2}_{3}_{4}_{5}x{6}_astrocut.fits".format(self.sector,
                                                                                   self.camera,

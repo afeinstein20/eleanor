@@ -47,7 +47,7 @@ class Crossmatch(object):
              data.
         Returns
         ----------
-        sc : np.ndarray
+        sc : list or lightkurve.search.SearchResult
              If download == True : Returns a list of lightkurve.lightcurve.TessLightCurve object(s).
              If download == False : Returns a lightkurve.search.SearchResult object.
         """
@@ -64,7 +64,7 @@ class Crossmatch(object):
                 lcs = []
                 for d in tpf.data:
                     lcs.append(d.to_lightcurve())
-                return np.array(lcs)
+                return lcs
             else:
                 return stpf
 

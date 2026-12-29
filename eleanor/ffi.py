@@ -140,7 +140,6 @@ def set_quality_flags(ffi_start, ffi_stop, shortCad_fn, sector, camera, chip,
                           (twoMinTime < ffi_stop[i]) )[0]
         perFFIcad.append(where)
 
-    perFFIcad = np.array(perFFIcad)
     # Binary string for values which apply to the FFIs
     ffi_apply = int('100010101111', 2)
 
@@ -152,7 +151,7 @@ def set_quality_flags(ffi_start, ffi_stop, shortCad_fn, sector, camera, chip,
 
     flags    = np.bitwise_and(convolve_ffi, ffi_apply)
     pm_flags = pm_quality(ffi_stop, sector, camera,
-                          chip, pm=pm, pm_dir=pm_dir) * 131072
+                          chip, pm=pm, pm_dir=pm_dir).astype(int) * 131072
 
     pm_flags[ ((ffi_stop>1420.) & (ffi_stop < 1424.)) ] = 131072
 
@@ -319,7 +318,7 @@ class ffi:
         for i in range(len(files)):
             if files[i] not in files_in_dir:
                 os.system('cd {} && curl -O -L {}'.format(ffi_dir, urlPaths[i]+files[i]))
-            local_paths.append(ffi_dir+files[i])
+            local_paths.append(os.path.join(ffi_dir, files[i]))
         self.local_paths = np.array(local_paths)
         return
 
@@ -362,13 +361,11 @@ class ffi:
             dates.append(hdr['DATE-OBS'])
             if 'ffiindex' in hdu[0].header:
                 index.append(hdu[0].header['ffiindex'])
+        order = np.argsort(dates, kind='stable')
         if len(index) == len(dates):
-            dates, index, fns = np.sort(np.array([dates, index, self.local_paths]))
-            self.ffiindex = index.astype(int)
-        else:
-            dates, fns = np.sort(np.array([dates, self.local_paths]))
-        self.local_paths = fns
-        self.dates = dates
+            self.ffiindex = np.array(index, dtype=int)[order]
+        self.local_paths = np.array(self.local_paths)[order]
+        self.dates = np.array(dates)[order]
         return
 
 
