@@ -436,9 +436,10 @@ class TargetData(object):
         mpix = np.unravel_index(summed_tpf.argmax(), summed_tpf.shape)
 
         if self.aperture_mode == 0:
-            if np.abs(mpix[0] - x_length) > 1:
+            # mpix is (row, column)
+            if np.abs(mpix[0] - y_length) > 1:
                 self.aperture_mode = 1
-            if np.abs(mpix[1] - y_length) > 1:
+            if np.abs(mpix[1] - x_length) > 1:
                 self.aperture_mode = 1
 
             if self.source_info.tess_mag < 8.2:
@@ -538,15 +539,12 @@ class TargetData(object):
         if self.source_info.tc == True:
             ## Checks to see if there are empty rows/columns ##
             ## Sets those locations to 0 in the aperture mask ##
-            rows = np.unique(np.where(np.nanmedian(self.tpf, axis=0) == 0)[0])
-            cols = np.unique(np.where(np.nanmedian(self.tpf, axis=0) == 0)[1])
-            if len(rows) > 0 and len(cols) > 0:
-                if np.array_equal(cols, np.arange(0,height,1)):
-                    for i in range(len(all_apertures)):
-                        all_apertures[i][rows,:] = 0
-                if np.array_equal(rows, np.arange(0,width,1)):
-                    for i in range(len(all_apertures)):
-                        all_apertures[i][:,cols] = 0
+            empty = np.nanmedian(self.tpf, axis=0) == 0
+            rows = np.where(np.all(empty, axis=1))[0]
+            cols = np.where(np.all(empty, axis=0))[0]
+            for i in range(len(all_apertures)):
+                all_apertures[i][rows,:] = 0
+                all_apertures[i][:,cols] = 0
 
         self.all_apertures = np.array(all_apertures)
         self.aperture_names = np.array(aperture_names)
@@ -654,7 +652,9 @@ class TargetData(object):
 
         if self.source_info.tc == True:
             for epoch in range(len(self.time)):
-                self.tpf[epoch] -= self.tpf_flux_bkg[epoch]
+                # as in the eleanor postcards: subtract the postcard-level
+                # background here, the TPF-level one is swapped in below
+                self.tpf[epoch] -= self.flux_bkg[epoch]
 
         pc_stds  = np.ones(len(self.all_apertures))
         tpf_stds = np.ones(len(self.all_apertures))
@@ -681,44 +681,56 @@ class TargetData(object):
             ## Remove something from all_raw_lc before passing into jitter_corr ##
             try:
                 norm = np.nansum(self.all_apertures[a], axis=1)
-                all_corr_lc_pc_sub[a] = self.corrected_flux(flux=all_raw_lc_pc_sub[a]/np.nanmedian(np.abs(all_raw_lc_pc_sub[a])),
+                # the corrected light curves are scaled back by the same factors
+                pc_scale = np.nanmedian(np.abs(all_raw_lc_pc_sub[a]))
+                tpf_scale = np.nanmedian(np.abs(all_raw_lc_tpf_sub[a]))
+                all_corr_lc_pc_sub[a] = self.corrected_flux(flux=all_raw_lc_pc_sub[a]/pc_scale,
                                                            bkg=self.flux_bkg[:, None] * norm)
-                all_corr_lc_tpf_sub[a]= self.corrected_flux(flux=all_raw_lc_tpf_sub[a]/np.nanmedian(np.abs(all_raw_lc_tpf_sub[a])),
+                all_corr_lc_tpf_sub[a]= self.corrected_flux(flux=all_raw_lc_tpf_sub[a]/tpf_scale,
                                                             bkg=self.tpf_flux_bkg[:, None] * norm)
 
                 if self.source_info.tc == False:
-                    all_corr_lc_tpf_2d_sub[a] = self.corrected_flux(flux=all_raw_lc_tpf_2d_sub[a]/np.nanmedian(np.abs(all_raw_lc_tpf_2d_sub[a])),
+                    scale_2d = np.nanmedian(np.abs(all_raw_lc_tpf_2d_sub[a]))
+                    all_corr_lc_tpf_2d_sub[a] = self.corrected_flux(flux=all_raw_lc_tpf_2d_sub[a]/scale_2d,
                                                                     bkg=np.nansum(self.bkg_tpf*self.all_apertures[a], axis=(1,2)))
 
             except IndexError:
                 continue
 
-            q = self.quality == 0
+            # good cadences within cal_cadences
+            q = np.zeros(len(self.quality), dtype=bool)
+            q[self.cal_cadences[0]:self.cal_cadences[1]] = True
+            q &= self.quality == 0
 
-            tpf_stds[a] = get_flattened_sigma(all_corr_lc_tpf_sub[a][q][self.cal_cadences[0]:self.cal_cadences[1]])
-            pc_stds[a] = get_flattened_sigma(all_corr_lc_pc_sub[a][q][self.cal_cadences[0]:self.cal_cadences[1]])
+            tpf_stds[a] = get_flattened_sigma(all_corr_lc_tpf_sub[a][q])
+            pc_stds[a] = get_flattened_sigma(all_corr_lc_pc_sub[a][q])
 
             if self.source_info.tc == False:
-                stds_2d[a] = get_flattened_sigma(all_corr_lc_tpf_2d_sub[a][q][self.cal_cadences[0]:self.cal_cadences[1]])
-                all_corr_lc_tpf_2d_sub[a] = all_corr_lc_tpf_2d_sub[a] * np.nanmedian(all_raw_lc_tpf_2d_sub[a])
+                stds_2d[a] = get_flattened_sigma(all_corr_lc_tpf_2d_sub[a][q])
+                all_corr_lc_tpf_2d_sub[a] = all_corr_lc_tpf_2d_sub[a] * scale_2d
 
-            all_corr_lc_pc_sub[a]  = all_corr_lc_pc_sub[a]  * np.nanmedian(all_raw_lc_pc_sub[a])
-            all_corr_lc_tpf_sub[a] = all_corr_lc_tpf_sub[a] * np.nanmedian(all_raw_lc_tpf_sub[a])
+            all_corr_lc_pc_sub[a]  = all_corr_lc_pc_sub[a]  * pc_scale
+            all_corr_lc_tpf_sub[a] = all_corr_lc_tpf_sub[a] * tpf_scale
 
 
-        if self.aperture_mode == 1:
+        # The size limits select among the predefined apertures. With a single
+        # (user-defined) aperture only the background type is selected.
+        size_mode = self.aperture_mode if len(self.all_apertures) > 1 else 3
+
+        if size_mode == 1:
             tpf_stds[ap_size > 8] = 10.0
             pc_stds[ap_size > 8] = 10.0
             if self.source_info.tc == False:
                 stds_2d[ap_size > 8] = 10.0
 
-        if self.aperture_mode == 2:
+        if size_mode == 2:
             tpf_stds[ap_size < 8] = 10.0
             pc_stds[ap_size < 8] = 10.0
             if self.source_info.tc == False:
                 stds_2d[ap_size < 8] = 10.0
 
-        if self.aperture_mode == 0:
+        # get_tpf_from_postcard() has set aperture_mode = 2 for Tmag < 8.2
+        if size_mode in (0, 2):
             if self.source_info.tess_mag < 7:
                 tpf_stds[ap_size < 15] = 10.0
                 pc_stds[ap_size < 15]  = 10.0
@@ -756,11 +768,16 @@ class TargetData(object):
         if self.bkg_type == 'PC_LEVEL':
             self.all_raw_flux  = np.array(all_raw_lc_pc_sub)
             self.all_corr_flux = np.array(all_corr_lc_pc_sub)
-            self.tpf += self.tpf_flux_bkg[:, None, None]
+            if self.source_info.tc:
+                self.tpf += self.flux_bkg[:, None, None]
+            else:
+                self.tpf += self.tpf_flux_bkg[:, None, None]
 
         elif self.bkg_type == 'TPF_LEVEL':
             self.all_raw_flux  = np.array(all_raw_lc_tpf_sub)
             self.all_corr_flux = np.array(all_corr_lc_tpf_sub)
+            if self.source_info.tc:
+                self.tpf += (self.flux_bkg - self.tpf_flux_bkg)[:, None, None]
 
         elif self.bkg_type == '2D_BKG_MODEL':
             self.all_raw_flux  = np.array(all_raw_lc_tpf_2d_sub)
@@ -795,7 +812,10 @@ class TargetData(object):
                 self.source_info.chip
             )
             matrix_file = np.loadtxt(cbvs_path)
-            ### print("DBGt", len(matrix_file), len(self.tpf))
+            if (self.source_info.sector == 65 and self.source_info.camera == 4 and
+                    self.source_info.chip == 4 and len(matrix_file) != len(self.tpf)):
+                # this CCD has fewer cadences than the others
+                matrix_file = np.append(matrix_file[:6448], matrix_file[7910:], axis=0)
             if len(matrix_file) != len(self.tpf):
                 # Workaround for general problem of
                 # https://github.com/afeinstein20/eleanor/issues/267
@@ -810,10 +830,6 @@ class TargetData(object):
                 matrix_file = np.loadtxt(cbvs_path)
 
             cbvs = np.asarray(matrix_file)
-            if self.source_info.sector == 65:
-                if self.source_info.camera == 4:
-                    if self.source_info.chip == 4:
-                        cbvs = np.append(cbvs[:6448],cbvs[7910:])
             self.cbvs = np.reshape(cbvs, (len(self.time), 16))
 
         except Exception as e:
@@ -856,7 +872,8 @@ class TargetData(object):
         for a in range(len(self.tpf)):
             data = self.tpf[a, cen[0]-2:cen[0]+3, cen[1]-2:cen[1]+3]
             c_0  = centroid_quadratic(data)
-            c_frame = [cen[0]+c_0[0]-2, cen[1]+c_0[1]-2]
+            # cen is (row, column), centroid_quadratic() returns (column, row)
+            c_frame = [cen[1]+c_0[0]-2, cen[0]+c_0[1]-2]
             self.x_com.append(c_frame[0])
             self.y_com.append(c_frame[1])
 
@@ -1098,7 +1115,8 @@ class TargetData(object):
 
         shape = shape.lower()
         if pos is None:
-            pos = (self.tpf.shape[1]/2, self.tpf.shape[2]/2)
+            # (x, y) of the central pixel; pixel centers are at integer positions
+            pos = ((self.tpf.shape[2] - 1) / 2, (self.tpf.shape[1] - 1) / 2)
         else:
             pos = pos
 
@@ -1405,6 +1423,9 @@ class TargetData(object):
 
         if self.bkg_type == "PC_LEVEL":
             ext1['FLUX_BKG'] = self.flux_bkg
+        elif self.bkg_type == "TPF_LEVEL":
+            # total background; do not add the postcard-level one again
+            ext1['FLUX_BKG'] = self.tpf_flux_bkg
         else:
             ext1['FLUX_BKG'] = self.flux_bkg + self.tpf_flux_bkg
 

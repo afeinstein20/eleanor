@@ -306,10 +306,9 @@ class Update(object):
                 v = np.bitwise_or.reduce(twoMinQual[where - 2:where + 3])
             else:
                 v = np.bitwise_or.reduce(twoMinQual[where - 5:where + 5])
-            convolve_ffi.append(np.bitwise_or(v, nodata))
+            # ffi_apply selects bits of the 2-minute flags; it must not remove our own flag
+            convolve_ffi.append(np.bitwise_or(np.bitwise_and(v, ffi_apply), nodata))
 
-        convolve_ffi = np.array(convolve_ffi)
-
-        flags = np.bitwise_and(convolve_ffi, ffi_apply)
+        flags = np.array(convolve_ffi)
 
         np.savetxt(self.metadata_path + '/quality_s{0:04d}.txt'.format(self.sector), flags, fmt='%i')
