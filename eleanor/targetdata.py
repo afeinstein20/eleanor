@@ -436,9 +436,10 @@ class TargetData(object):
         mpix = np.unravel_index(summed_tpf.argmax(), summed_tpf.shape)
 
         if self.aperture_mode == 0:
-            if np.abs(mpix[0] - x_length) > 1:
+            # mpix is (row, column)
+            if np.abs(mpix[0] - y_length) > 1:
                 self.aperture_mode = 1
-            if np.abs(mpix[1] - y_length) > 1:
+            if np.abs(mpix[1] - x_length) > 1:
                 self.aperture_mode = 1
 
             if self.source_info.tess_mag < 8.2:
@@ -538,15 +539,12 @@ class TargetData(object):
         if self.source_info.tc == True:
             ## Checks to see if there are empty rows/columns ##
             ## Sets those locations to 0 in the aperture mask ##
-            rows = np.unique(np.where(np.nanmedian(self.tpf, axis=0) == 0)[0])
-            cols = np.unique(np.where(np.nanmedian(self.tpf, axis=0) == 0)[1])
-            if len(rows) > 0 and len(cols) > 0:
-                if np.array_equal(cols, np.arange(0,height,1)):
-                    for i in range(len(all_apertures)):
-                        all_apertures[i][rows,:] = 0
-                if np.array_equal(rows, np.arange(0,width,1)):
-                    for i in range(len(all_apertures)):
-                        all_apertures[i][:,cols] = 0
+            empty = np.nanmedian(self.tpf, axis=0) == 0
+            rows = np.where(np.all(empty, axis=1))[0]
+            cols = np.where(np.all(empty, axis=0))[0]
+            for i in range(len(all_apertures)):
+                all_apertures[i][rows,:] = 0
+                all_apertures[i][:,cols] = 0
 
         self.all_apertures = np.array(all_apertures)
         self.aperture_names = np.array(aperture_names)
@@ -715,19 +713,24 @@ class TargetData(object):
             all_corr_lc_tpf_sub[a] = all_corr_lc_tpf_sub[a] * tpf_scale
 
 
-        if self.aperture_mode == 1:
+        # The size limits select among the predefined apertures. With a single
+        # (user-defined) aperture only the background type is selected.
+        size_mode = self.aperture_mode if len(self.all_apertures) > 1 else 3
+
+        if size_mode == 1:
             tpf_stds[ap_size > 8] = 10.0
             pc_stds[ap_size > 8] = 10.0
             if self.source_info.tc == False:
                 stds_2d[ap_size > 8] = 10.0
 
-        if self.aperture_mode == 2:
+        if size_mode == 2:
             tpf_stds[ap_size < 8] = 10.0
             pc_stds[ap_size < 8] = 10.0
             if self.source_info.tc == False:
                 stds_2d[ap_size < 8] = 10.0
 
-        if self.aperture_mode == 0:
+        # get_tpf_from_postcard() has set aperture_mode = 2 for Tmag < 8.2
+        if size_mode in (0, 2):
             if self.source_info.tess_mag < 7:
                 tpf_stds[ap_size < 15] = 10.0
                 pc_stds[ap_size < 15]  = 10.0
