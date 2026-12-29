@@ -699,13 +699,16 @@ class TargetData(object):
             except IndexError:
                 continue
 
-            q = self.quality == 0
+            # good cadences within cal_cadences
+            q = np.zeros(len(self.quality), dtype=bool)
+            q[self.cal_cadences[0]:self.cal_cadences[1]] = True
+            q &= self.quality == 0
 
-            tpf_stds[a] = get_flattened_sigma(all_corr_lc_tpf_sub[a][q][self.cal_cadences[0]:self.cal_cadences[1]])
-            pc_stds[a] = get_flattened_sigma(all_corr_lc_pc_sub[a][q][self.cal_cadences[0]:self.cal_cadences[1]])
+            tpf_stds[a] = get_flattened_sigma(all_corr_lc_tpf_sub[a][q])
+            pc_stds[a] = get_flattened_sigma(all_corr_lc_pc_sub[a][q])
 
             if self.source_info.tc == False:
-                stds_2d[a] = get_flattened_sigma(all_corr_lc_tpf_2d_sub[a][q][self.cal_cadences[0]:self.cal_cadences[1]])
+                stds_2d[a] = get_flattened_sigma(all_corr_lc_tpf_2d_sub[a][q])
                 all_corr_lc_tpf_2d_sub[a] = all_corr_lc_tpf_2d_sub[a] * scale_2d
 
             all_corr_lc_pc_sub[a]  = all_corr_lc_pc_sub[a]  * pc_scale
