@@ -607,7 +607,7 @@ class TargetData(object):
             lc_err = np.zeros(len(self.tpf))
             for cad in range(len(self.tpf)):
                 lc[cad]     = np.nansum( self.tpf[cad] * mask)
-                lc_err[cad] = np.sqrt( np.nansum( self.tpf_err[cad]**2 * mask))
+                lc_err[cad] = np.sqrt( np.nansum( self.tpf_err[cad]**2 * mask**2))
             self.raw_flux   = np.array(lc)
             self.corr_flux  = self.corrected_flux(flux=lc, skip=0.25)
             self.flux_err   = np.array(lc_err)
@@ -642,6 +642,16 @@ class TargetData(object):
         all_raw_lc_tpf_2d_sub = np.copy(all_raw_lc_tpf_sub)
         all_corr_lc_tpf_2d_sub = np.copy(all_raw_lc_tpf_sub)
 
+        # This method shifts self.tpf by a background level (below). A repeated
+        # call (e.g. with a custom aperture) must start again from the TPF as
+        # it was before the first call, or the background is subtracted twice.
+        # Work on a copy: self.tpf can be a view of self.bkg_tpf or of the
+        # postcard, which must not be changed.
+        if self.tpf is not getattr(self, '_tpf_bkg_shifted', None):
+            self._tpf_unshifted = np.copy(self.tpf)
+        self.tpf = np.copy(self._tpf_unshifted)
+        self._tpf_bkg_shifted = self.tpf
+
         if self.source_info.tc == True:
             for epoch in range(len(self.time)):
                 self.tpf[epoch] -= self.tpf_flux_bkg[epoch]
@@ -658,7 +668,7 @@ class TargetData(object):
 
         for a in range(len(self.all_apertures)):
             try:
-                all_lc_err[a] = np.sqrt( np.nansum(self.tpf_err**2 * self.all_apertures[a], axis=(1,2)))
+                all_lc_err[a] = np.sqrt( np.nansum(self.tpf_err**2 * self.all_apertures[a]**2, axis=(1,2)))
                 all_raw_lc_pc_sub[a] = np.nansum( (self.tpf * self.all_apertures[a]), axis=(1,2) )
                 all_raw_lc_tpf_sub[a]  = np.nansum( (bkg_subbed * self.all_apertures[a]), axis=(1,2) )
 
@@ -1208,14 +1218,17 @@ class TargetData(object):
             bady = np.where(np.abs(cy - np.nanmedian(cy)) > 3*np.std(cy))[0]
 
             # temp_lc = lightcurve.LightCurve(t, flux).flatten()
-            tmp_flux = np.copy(flux[np.isfinite(flux)], order="C")
+            finite = np.isfinite(flux)
+            tmp_flux = np.copy(flux[finite], order="C")
             tmp_flux[:] /= savgol_filter(tmp_flux, 101, 2)
             SC = sigma_clip(tmp_flux, sigma_upper=3.5, sigma_lower=3.5)
 
             quality[badx] = -999
             quality[bady] = -999
 
-            quality[SC.mask == True] = -999
+            # SC.mask refers to the finite cadences only
+            quality[np.flatnonzero(finite)[SC.mask == True]] = -999
+            quality[~finite] = -999
 
             qm = quality[mask] == 0
 
