@@ -1109,7 +1109,8 @@ class TargetData(object):
 
         shape = shape.lower()
         if pos is None:
-            pos = (self.tpf.shape[1]/2, self.tpf.shape[2]/2)
+            # (x, y) of the central pixel; pixel centers are at integer positions
+            pos = ((self.tpf.shape[2] - 1) / 2, (self.tpf.shape[1] - 1) / 2)
         else:
             pos = pos
 
