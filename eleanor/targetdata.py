@@ -1643,18 +1643,23 @@ class TargetData(object):
         sectors = np.zeros(len(objects), dtype=int)
         for i in range(len(objects)):
             sectors[i] = objects[i].source_info.sector
-        sectors, objects = zip(*sorted(zip(sectors, objects)))
+        objects = [objects[i] for i in np.argsort(sectors, kind='stable')]
 
         # stitches lists
         for o in objects:
             t = np.append(t, o.time)
             q = np.append(q, o.quality)
-            e = np.append(e, o.flux_err)
 
             if flux == 'corrected':
-                f = np.append(f, o.corr_flux/np.nanmedian(o.corr_flux))
+                y = o.corr_flux
             elif flux == 'raw':
-                f = np.append(f, o.raw_flux/np.nanmedian(o.raw_flux))
+                y = o.raw_flux
+            else:
+                raise ValueError("flux must be 'corrected' or 'raw'")
+
+            # the errors are normalized as the fluxes
+            f = np.append(f, y/np.nanmedian(y))
+            e = np.append(e, o.flux_err/np.abs(np.nanmedian(y)))
 
         return t, f, q, e
 
