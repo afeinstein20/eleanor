@@ -72,3 +72,23 @@ def test_flux_err_binary_aperture_unchanged():
 
     expected = np.sqrt(np.sum(data.tpf_err[:, 4:9, 4:9]**2, axis=(1, 2)))
     np.testing.assert_allclose(data.flux_err, expected, rtol=1e-12)
+
+
+def test_repeated_get_lightcurve_tc():
+    """A second get_lightcurve() call with the same aperture must give the
+    same light curve and must not change the cutout (bkg_tpf)."""
+    data = make_targetdata()
+    cutout_before = data.bkg_tpf.copy()
+
+    data.get_lightcurve()
+    assert data.bkg_type == 'TPF_LEVEL'
+    raw1 = data.raw_flux.copy()
+    corr1 = data.corr_flux.copy()
+    tpf1 = data.tpf.copy()
+    np.testing.assert_array_equal(data.bkg_tpf, cutout_before)
+
+    data.get_lightcurve(aperture=data.aperture)
+    np.testing.assert_allclose(data.raw_flux, raw1, rtol=1e-12)
+    np.testing.assert_allclose(data.corr_flux, corr1, rtol=1e-10)
+    np.testing.assert_allclose(data.tpf, tpf1, rtol=1e-12)
+    np.testing.assert_array_equal(data.bkg_tpf, cutout_before)

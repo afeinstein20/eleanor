@@ -642,6 +642,16 @@ class TargetData(object):
         all_raw_lc_tpf_2d_sub = np.copy(all_raw_lc_tpf_sub)
         all_corr_lc_tpf_2d_sub = np.copy(all_raw_lc_tpf_sub)
 
+        # This method shifts self.tpf by a background level (below). A repeated
+        # call (e.g. with a custom aperture) must start again from the TPF as
+        # it was before the first call, or the background is subtracted twice.
+        # Work on a copy: self.tpf can be a view of self.bkg_tpf or of the
+        # postcard, which must not be changed.
+        if self.tpf is not getattr(self, '_tpf_bkg_shifted', None):
+            self._tpf_unshifted = np.copy(self.tpf)
+        self.tpf = np.copy(self._tpf_unshifted)
+        self._tpf_bkg_shifted = self.tpf
+
         if self.source_info.tc == True:
             for epoch in range(len(self.time)):
                 self.tpf[epoch] -= self.tpf_flux_bkg[epoch]
